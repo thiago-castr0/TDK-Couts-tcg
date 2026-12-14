@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { formatCentavosToBRL } from '@/lib/currency-brl';
-import { ensureHydratedDatabase, insertCustomerRecord } from '@/lib/db-store';
+import {
+  deleteCustomerRecord,
+  ensureHydratedDatabase,
+  insertCustomerRecord,
+  updateCustomerRecord,
+} from '@/lib/db-store';
 import { verifyRBAC } from '@/lib/rbac';
 
 const createCustomerSchema = z.object({
@@ -76,4 +81,41 @@ export async function POST(request: Request) {
 
   const created = await insertCustomerRecord(parsed.data);
   return NextResponse.json({ item: created }, { status: 201 });
+}
+
+const patchCustomerSchema = z.object({
+  id: z.string().min(1),
+  nome: z.string().trim().min(2, 'Nome do cliente é obrigatório').optional(),
+  telefone: z.string().trim().min(8, 'Telefone/WhatsApp é obrigatório').optional(),
+  handleSocial: z.string().optional(),
+  observacoes: z.string().optional(),
+});
+
+export async function PATCH(request: Request) {
+  const rbac = verifyRBAC(request, ['ADMIN', 'PARTNER']);
+  if (!rbac.ok) return rbac.response;
+
+  const body = await request.json().catch(() => null);
+  const parsed = patchCustomerSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Dados inválidos' }, { status: 400 });
+  }
+
+  const { id, ...patch } = parsed.data;
+  const updated = await updateCustomerRecord(id, patch);
+  if (!updated) return NextResponse.json({ error: 'Cliente não encontrado.' }, { status: 404 });
+  return NextResponse.json({ item: updated });
+}
+
+export async function DELETE(request: Request) {
+  const rbac = verifyRBAC(request, ['ADMIN', 'PARTNER']);
+  if (!rbac.ok) return rbac.response;
+
+  const { searchParams } = new URL(request.url);
+  const id = (searchParams.get('id') ?? '').trim();
+  if (!id) return NextResponse.json({ error: 'ID do cliente é obrigatório.' }, { status: 400 });
+
+  const removed = await deleteCustomerRecord(id);
+  if (!removed) return NextResponse.json({ error: 'Cliente não encontrado.' }, { status: 404 });
+  return NextResponse.json({ deleted: true, id });
 }

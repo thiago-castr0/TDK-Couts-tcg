@@ -20,6 +20,9 @@ const singleSaleSchema = z.object({
 
 const patchSaleSchema = z.object({
   id: z.string().min(1),
+  compradorNome: z.string().trim().min(1).optional(),
+  compradorTelefone: z.string().optional(),
+  leilaoNome: z.string().trim().min(1).optional(),
   descricao: z.string().trim().min(2).optional(),
   valorArremateBRL: z.union([z.string(), z.number()]).optional(),
   statusPagamento: z.enum(['Pago', 'Pendente', 'Atrasado']).optional(),
@@ -115,7 +118,14 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Dados inválidos' }, { status: 400 });
   }
 
-  if ((parsed.data.descricao || parsed.data.valorArremateBRL !== undefined) && !canEditProductDescriptions(rbac.auth.role)) {
+  const altersSaleDetails = Boolean(
+    parsed.data.descricao ||
+      parsed.data.valorArremateBRL !== undefined ||
+      parsed.data.compradorNome ||
+      parsed.data.compradorTelefone !== undefined ||
+      parsed.data.leilaoNome
+  );
+  if (altersSaleDetails && !canEditProductDescriptions(rbac.auth.role)) {
     return NextResponse.json(
       { error: 'Perfil Tesoureiro não tem permissão para alterar descrição ou valor do item arrematado.' },
       { status: 403 }
@@ -123,6 +133,9 @@ export async function PATCH(request: Request) {
   }
 
   const patch: Partial<Sale> = {};
+  if (parsed.data.compradorNome) patch.compradorNome = parsed.data.compradorNome;
+  if (parsed.data.compradorTelefone !== undefined) patch.compradorTelefone = parsed.data.compradorTelefone;
+  if (parsed.data.leilaoNome) patch.leilaoNome = parsed.data.leilaoNome;
   if (parsed.data.descricao) patch.descricao = parsed.data.descricao;
   if (parsed.data.statusPagamento) patch.statusPagamento = parsed.data.statusPagamento;
   if (parsed.data.comprovantePixUrl !== undefined) patch.comprovantePixUrl = parsed.data.comprovantePixUrl;

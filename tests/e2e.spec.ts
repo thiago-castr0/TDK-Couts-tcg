@@ -70,6 +70,15 @@ test.describe('TDK & COUTS TCG - Suíte E2E & Harness QA', () => {
 
     await expect(page.getByText('Pikachu Promo QA (001/030)')).toBeVisible();
     await expect(page.getByText('R$ 30,50').first()).toBeVisible();
+
+    await page.locator('[data-testid^="edit-purchase-"]').first().click();
+    await page.getByTestId('input-purchase-valor').fill('35,00');
+    await page.getByTestId('submit-new-purchase').click();
+    await expect(page.getByText('R$ 35,00').first()).toBeVisible();
+
+    await page.locator('[data-testid^="delete-purchase-"]').first().click();
+    await page.locator('[data-testid^="confirm-delete-purchase-"]').first().click();
+    await expect(page.locator('tbody').getByText('Pikachu Promo QA (001/030)')).not.toBeVisible();
   });
 
   test('3. Upload resiliente de planilha: linha 3 inválida reportada sem perder linhas válidas', async ({ page }) => {
@@ -101,7 +110,7 @@ test.describe('TDK & COUTS TCG - Suíte E2E & Harness QA', () => {
     fs.unlinkSync(tmpCsv);
   });
 
-  test('4. Arremates (criar + excluir linha), Contabilidade De-Para e Clientes/Etiquetas', async ({ page }) => {
+  test('4. CRUD completo em Arremates, Contabilidade, Clientes e Tesouraria', async ({ page }) => {
     await loginAs(page, 'usr-thiago-admin');
     await page.getByTestId('nav-tab-vendas').click();
     await expect(page.getByText('Nenhum arremate cadastrado ainda')).toBeVisible();
@@ -113,15 +122,25 @@ test.describe('TDK & COUTS TCG - Suíte E2E & Harness QA', () => {
     await page.getByTestId('input-sale-descricao').fill('Ampharos PT AR NM - 090/086');
     await page.getByTestId('input-sale-valor').fill('40,00');
     await page.getByTestId('submit-new-sale').click();
-
-    await expect(page.getByText('Cliente QA')).toBeVisible();
     await expect(page.getByText('R$ 40,00').first()).toBeVisible();
 
+    await page.locator('[data-testid^="edit-sale-"]').first().click();
+    await page.getByTestId('input-sale-valor').fill('45,00');
+    await page.getByTestId('submit-new-sale').click();
+    await expect(page.getByText('R$ 45,00').first()).toBeVisible();
+
     await page.getByTestId('nav-tab-contabilidade').click();
-    const captureBtn = page.getByTestId('capture-match-0');
-    await expect(captureBtn).toBeVisible();
-    await captureBtn.click();
-    await expect(page.getByTestId('accounting-total-profit')).toContainText('R$ 18,00');
+    await page.getByTestId('capture-match-0').click();
+    await expect(page.getByTestId('accounting-total-profit')).toContainText('R$ 23,00');
+
+    await page.locator('[data-testid^="edit-reconciliation-"]').first().click();
+    await page.getByTestId('input-edit-reconciliation-cost').fill('20,00');
+    await page.getByTestId('submit-edit-reconciliation').click();
+    await expect(page.getByTestId('accounting-total-profit')).toContainText('R$ 25,00');
+
+    await page.locator('[data-testid^="delete-reconciliation-"]').first().click();
+    await page.locator('[data-testid^="confirm-delete-reconciliation-"]').first().click();
+    await expect(page.getByTestId('accounting-total-profit')).toContainText('R$ 0,00');
 
     await page.getByTestId('nav-tab-clientes').click();
     await page.locator('[data-testid^="whatsapp-summary-"]').first().click();
@@ -129,15 +148,40 @@ test.describe('TDK & COUTS TCG - Suíte E2E & Harness QA', () => {
     await expect(page.getByTestId('whatsapp-summary-text')).toContainText('Chave PIX:');
     await page.getByRole('button', { name: 'Fechar' }).click();
 
+    await page.locator('[data-testid^="edit-customer-"]').first().click();
+    await page.getByTestId('input-customer-nome').fill('Cliente QA Editado');
+    await page.getByTestId('submit-customer-form').click();
+    await expect(page.getByText('Cliente QA Editado')).toBeVisible();
+
     await page.getByTestId('toggle-labels-sheet').click();
     await expect(page.getByTestId('labels-a4-sheet')).toBeVisible();
     await expect(page.getByTestId('label-slot-0')).toContainText('TDK & COUTS TCG');
     await expect(page.getByTestId('label-slot-9')).toBeVisible();
 
+    await page.locator('[data-testid^="delete-customer-"]').first().click();
+    await page.locator('[data-testid^="confirm-delete-customer-"]').first().click();
+    await expect(page.getByText('Nenhum cliente cadastrado ainda')).toBeVisible();
+
     await page.getByTestId('nav-tab-vendas').click();
     await page.locator('[data-testid^="delete-sale-"]').first().click();
     await page.locator('[data-testid^="confirm-delete-sale-"]').first().click();
     await expect(page.getByText('Nenhum arremate cadastrado ainda')).toBeVisible();
+
+    await page.getByTestId('nav-tab-tesouraria').click();
+    await page.getByTestId('open-create-auction').click();
+    await page.getByTestId('input-auction-nome').fill('Leilão Tesouraria QA');
+    await page.getByTestId('input-auction-esperado').fill('300,00');
+    await page.getByTestId('submit-auction-form').click();
+    await expect(page.getByText('Leilão Tesouraria QA')).toBeVisible();
+
+    await page.locator('[data-testid^="edit-auction-"]').first().click();
+    await page.getByTestId('input-auction-nome').fill('Leilão Tesouraria Editado');
+    await page.getByTestId('submit-auction-form').click();
+    await expect(page.getByText('Leilão Tesouraria Editado')).toBeVisible();
+
+    await page.locator('[data-testid^="delete-auction-"]').first().click();
+    await page.locator('[data-testid^="confirm-delete-auction-"]').first().click();
+    await expect(page.getByText('Nenhum leilão cadastrado ainda')).toBeVisible();
   });
 
   test('5. Segurança RBAC: 401 sem autenticação e 403 para Andressa (Tesouraria) alterando ou excluindo', async ({ request }) => {

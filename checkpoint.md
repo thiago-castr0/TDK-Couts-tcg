@@ -63,10 +63,10 @@
   - `src/components/TreasuryTab.tsx`
 
 ### E. Qualidade e Testes Validados (`@AgenteQA` — 14/12/2026)
-- `npm run qa:design` (`scripts/enforce-design-system.mjs`): **Passou** — 36 arquivos validados, 100% das funções `<= 100` linhas, `verifyRBAC` em 100% das rotas, Tailwind CSS + Lucide estritos.
+- `npm run qa:design` (`scripts/enforce-design-system.mjs`): **Passou** — 37 arquivos validados, 100% das funções `<= 100` linhas, `verifyRBAC` em 100% das rotas, Tailwind CSS + Lucide estritos.
 - `npx tsc --noEmit`: **Passou** (exit code 0).
 - `npm run build`: **Passou** (Next.js 15.5.29, 13 rotas compiladas).
-- `npx playwright test` (`tests/e2e.spec.ts`): **6 passed (6.0s)** no Chromium real (login `admin123` Thiago/Gabrielle/Andressa, estado inicial limpo com Minhas Compras = `R$ 4.123,76` e demais menus zerados, criação + conciliação + exclusão de linha em Arremates com estorno automático, upload resiliente e RBAC `401`/`403`).
+- `npx playwright test` (`tests/e2e.spec.ts`): **6 passed (7.7s)** no Chromium real (login `admin123` Thiago/Gabrielle/Andressa, estado inicial limpo com Minhas Compras = `R$ 4.123,76` e demais menus zerados, **CRUD completo — Criar, Editar e Excluir — em todos os 5 menus**: Minhas Compras, Arremates, Contabilidade, Clientes & Etiquetas e Tesouraria, upload resiliente e RBAC `401`/`403`).
 - Bancos local e remoto verificados após limpeza: **3 perfis**, **343 compras reais (`R$ 4.123,76` / `412376` centavos, 0 alocado)** e **0 registros** em `tcg_sales`, `tcg_auctions`, `tcg_customers` e `tcg_reconciliations`.
 
 ---

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, Search, Upload } from 'lucide-react';
 import { PikachuIcon, TcgCardStackIcon } from '@/components/icons/pokemon-lucide';
 import { PurchasesModal } from '@/components/PurchasesModal';
+import { RowCrudActions } from '@/components/RowCrudActions';
 import { SpreadsheetUploadModal } from '@/components/SpreadsheetUploadModal';
 import { apiFetch, type ActiveSession } from '@/lib/client-api';
 import type { Purchase } from '@/types/tcg';
@@ -24,6 +25,19 @@ interface PurchasesResponse {
   vendedores: string[];
 }
 
+async function downloadPurchasesTemplate(session: ActiveSession) {
+  const res = await fetch('/api/spreadsheets/template?module=compras', {
+    headers: { 'x-tcg-user-id': session.userId, 'x-tcg-role': session.role },
+  });
+  if (!res.ok) return;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'modelo_tdk_compras.xlsx';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function PurchasesTab({ session }: { session: ActiveSession }) {
   const [data, setData] = useState<PurchasesResponse | null>(null);
   const [q, setQ] = useState('');
@@ -31,6 +45,7 @@ export function PurchasesTab({ session }: { session: ActiveSession }) {
   const [statusPagamento, setStatusPagamento] = useState('ALL');
   const [page, setPage] = useState(1);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingItem, setEditingItem] = useState<PurchaseRow | null>(null);
   const [showUpload, setShowUpload] = useState(false);
   const [feedback, setFeedback] = useState('');
 
@@ -43,19 +58,6 @@ export function PurchasesTab({ session }: { session: ActiveSession }) {
   useEffect(() => {
     void loadPurchases();
   }, [loadPurchases]);
-
-  async function handleDownloadTemplate() {
-    const res = await fetch('/api/spreadsheets/template?module=compras', {
-      headers: { 'x-tcg-user-id': session.userId, 'x-tcg-role': session.role },
-    });
-    if (!res.ok) return;
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'modelo_tdk_compras.xlsx';
-    a.click();
-    URL.revokeObjectURL(url);
-  }
 
   async function handleTogglePayment(item: PurchaseRow) {
     const nextStatus = item.statusPagamento === 'Pago' ? 'Pendente' : 'Pago';
@@ -71,14 +73,27 @@ export function PurchasesTab({ session }: { session: ActiveSession }) {
     }
   }
 
+  async function handleDeletePurchase(item: PurchaseRow) {
+    try {
+      await apiFetch(`/api/purchases?id=${encodeURIComponent(item.id)}`, session, {
+        method: 'DELETE',
+      });
+      setFeedback(`Compra "${item.descricao}" excluída com sucesso.`);
+      void loadPurchases();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Erro ao excluir compra.');
+    }
+  }
+
+  const canWrite = session.role !== 'TREASURER';
   const totalPages = data ? Math.max(1, Math.ceil(data.totalCount / data.limit)) : 1;
 
   return (
     <div className="space-y-4">
       <PurchasesHeaderActions
         totalAllCount={data?.totalAllCount ?? 0}
-        canWrite={session.role !== 'TREASURER'}
-        onDownload={() => void handleDownloadTemplate()}
+        canWrite={canWrite}
+        onDownload={() => void downloadPurchasesTemplate(session)}
         onOpenUpload={() => setShowUpload(true)}
         onOpenCreate={() => setShowCreate(true)}
       />
@@ -91,16 +106,29 @@ export function PurchasesTab({ session }: { session: ActiveSession }) {
         onStatusChange={(v) => { setStatusPagamento(v); setPage(1); }}
         vendedores={data?.vendedores ?? []}
       />
-      {feedback && <p className="rounded-md bg-purple-500/20 px-3 py-2 text-xs font-semibold text-purple-300">{feedback}</p>}
+      {feedback && <p className="rounded-md bg-purple-500/20 px-3 py-2 text-xs font-semibold text-purple-700 dark:text-purple-300">{feedback}</p>}
       <PurchasesTable
         items={data?.items ?? []}
         filteredTotalBRL={data?.filteredTotalBRL ?? 'R$ 0,00'}
         grandTotalBRL={data?.grandTotalBRL ?? 'R$ 0,00'}
         totalCount={data?.totalCount ?? 0}
+        canWrite={canWrite}
         onTogglePayment={handleTogglePayment}
+        onEdit={setEditingItem}
+        onDelete={handleDeletePurchase}
       />
       <PurchasesPagination page={page} totalPages={totalPages} totalCount={data?.totalCount ?? 0} onPageChange={setPage} />
-      {showCreate && <PurchasesModal session={session} onClose={() => setShowCreate(false)} onCreated={() => void loadPurchases()} />}
+      {(showCreate || editingItem) && (
+        <PurchasesModal
+          session={session}
+          editingPurchase={editingItem}
+          onClose={() => {
+            setShowCreate(false);
+            setEditingItem(null);
+          }}
+          onCreated={() => void loadPurchases()}
+        />
+      )}
       {showUpload && <SpreadsheetUploadModal moduleName="compras" session={session} onClose={() => setShowUpload(false)} onCommitted={() => void loadPurchases()} />}
     </div>
   );
@@ -257,13 +285,19 @@ function PurchasesTable({
   filteredTotalBRL,
   grandTotalBRL,
   totalCount,
+  canWrite,
   onTogglePayment,
+  onEdit,
+  onDelete,
 }: {
   items: PurchaseRow[];
   filteredTotalBRL: string;
   grandTotalBRL: string;
   totalCount: number;
+  canWrite: boolean;
   onTogglePayment: (item: PurchaseRow) => void;
+  onEdit: (item: PurchaseRow) => void;
+  onDelete: (item: PurchaseRow) => void;
 }) {
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-purple-800/60 dark:bg-[#1E1035]">
@@ -277,6 +311,7 @@ function PurchasesTable({
               <th className="px-4 py-3">Valor Compra</th>
               <th className="px-4 py-3">Estoque</th>
               <th className="px-4 py-3">Pagamento</th>
+              {canWrite && <th className="px-4 py-3">Ações</th>}
             </tr>
           </thead>
           <tbody>
@@ -309,6 +344,19 @@ function PurchasesTable({
                     {item.statusPagamento}
                   </button>
                 </td>
+                {canWrite && (
+                  <td className="px-4 py-2.5">
+                    <RowCrudActions
+                      entity="purchase"
+                      itemId={item.id}
+                      itemLabel={item.descricao}
+                      canEdit
+                      canDelete
+                      onEdit={() => onEdit(item)}
+                      onDelete={() => onDelete(item)}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -320,7 +368,7 @@ function PurchasesTable({
               <td data-testid="purchases-filtered-total" className="px-4 py-3 text-sm text-purple-700 dark:text-yellow-400">
                 {filteredTotalBRL}
               </td>
-              <td colSpan={2} data-testid="purchases-grand-total" className="px-4 py-3 text-right">
+              <td colSpan={canWrite ? 3 : 2} data-testid="purchases-grand-total" className="px-4 py-3 text-right">
                 Total Geral Estoque: {grandTotalBRL}
               </td>
             </tr>

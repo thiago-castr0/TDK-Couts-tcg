@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Download, ImageIcon, Search, Trash2, Upload, X } from 'lucide-react';
+import { CheckCircle2, Download, ImageIcon, Search, Upload, X } from 'lucide-react';
 import { PikachuIcon } from '@/components/icons/pokemon-lucide';
+import { RowCrudActions } from '@/components/RowCrudActions';
 import { SpreadsheetUploadModal } from '@/components/SpreadsheetUploadModal';
 import { apiFetch, type ActiveSession } from '@/lib/client-api';
-import { sanitizeBRLInput } from '@/lib/currency-brl';
+import { formatCentavosToBRL, sanitizeBRLInput } from '@/lib/currency-brl';
 import type { Sale } from '@/types/tcg';
 
 interface SaleRow extends Sale {
@@ -26,6 +27,7 @@ export function SalesTab({ session }: { session: ActiveSession }) {
   const [q, setQ] = useState('');
   const [leilao, setLeilao] = useState('ALL');
   const [showCreate, setShowCreate] = useState(false);
+  const [editingSale, setEditingSale] = useState<SaleRow | null>(null);
   const [showUpload, setShowUpload] = useState(false);
   const [feedback, setFeedback] = useState('');
 
@@ -81,11 +83,13 @@ export function SalesTab({ session }: { session: ActiveSession }) {
     }
   }
 
+  const canWrite = session.role !== 'TREASURER';
+
   return (
     <div className="space-y-4">
       <SalesHeaderActions
         totalArrematadoBRL={data?.totalArrematadoBRL ?? 'R$ 0,00'}
-        canCreate={session.role !== 'TREASURER'}
+        canCreate={canWrite}
         onDownload={() => void handleDownloadTemplate()}
         onOpenUpload={() => setShowUpload(true)}
         onOpenCreate={() => setShowCreate(true)}
@@ -94,11 +98,22 @@ export function SalesTab({ session }: { session: ActiveSession }) {
       {feedback && <p className="rounded bg-emerald-500/20 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">{feedback}</p>}
       <SalesTable
         items={data?.items ?? []}
-        canDelete={session.role !== 'TREASURER'}
+        canWrite={canWrite}
         onMarkPaid={handleMarkPaidWithPix}
+        onEdit={setEditingSale}
         onDelete={handleDeleteSale}
       />
-      {showCreate && <NewSaleModal session={session} onClose={() => setShowCreate(false)} onCreated={() => void loadSales()} />}
+      {(showCreate || editingSale) && (
+        <SaleFormModal
+          session={session}
+          editingSale={editingSale}
+          onClose={() => {
+            setShowCreate(false);
+            setEditingSale(null);
+          }}
+          onSaved={() => void loadSales()}
+        />
+      )}
       {showUpload && <SpreadsheetUploadModal moduleName="vendas" session={session} onClose={() => setShowUpload(false)} onCommitted={() => void loadSales()} />}
     </div>
   );
@@ -189,67 +204,19 @@ function SalesFilterBar({
   );
 }
 
-function DeleteSaleControl({
-  sale,
-  confirming,
-  onStartConfirm,
-  onCancelConfirm,
-  onConfirmDelete,
-}: {
-  sale: SaleRow;
-  confirming: boolean;
-  onStartConfirm: () => void;
-  onCancelConfirm: () => void;
-  onConfirmDelete: () => void;
-}) {
-  if (confirming) {
-    return (
-      <span className="inline-flex items-center gap-1">
-        <button
-          type="button"
-          data-testid={`confirm-delete-sale-${sale.id}`}
-          onClick={onConfirmDelete}
-          className="rounded border border-red-600 bg-transparent px-2 py-1 text-xs font-bold text-red-600 transition hover:bg-red-50 dark:border-red-400 dark:text-red-400 dark:hover:bg-red-500/10"
-        >
-          Confirmar
-        </button>
-        <button
-          type="button"
-          onClick={onCancelConfirm}
-          className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs text-slate-600 transition hover:bg-slate-100 dark:border-purple-700 dark:text-slate-300"
-        >
-          Cancelar
-        </button>
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-testid={`delete-sale-${sale.id}`}
-      onClick={onStartConfirm}
-      title="Excluir arremate"
-      aria-label={`Excluir arremate ${sale.descricao}`}
-      className="inline-flex items-center gap-1 rounded border border-red-300 bg-transparent px-2 py-1 text-xs font-semibold text-red-600 transition hover:border-red-500 hover:bg-red-50 dark:border-red-500/50 dark:text-red-400 dark:hover:bg-red-500/10"
-    >
-      <Trash2 size={13} /> Excluir
-    </button>
-  );
-}
-
 function SalesTable({
   items,
-  canDelete,
+  canWrite,
   onMarkPaid,
+  onEdit,
   onDelete,
 }: {
   items: SaleRow[];
-  canDelete: boolean;
+  canWrite: boolean;
   onMarkPaid: (s: SaleRow) => void;
+  onEdit: (s: SaleRow) => void;
   onDelete: (s: SaleRow) => void;
 }) {
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-purple-800/60 dark:bg-[#1E1035]">
       <div className="max-h-[480px] overflow-auto">
@@ -261,7 +228,7 @@ function SalesTable({
               <th className="px-4 py-3">Carta / Kit</th>
               <th className="px-4 py-3">Arremate</th>
               <th className="px-4 py-3">Conciliação</th>
-              <th className="px-4 py-3">PIX / Ação</th>
+              <th className="px-4 py-3">PIX / Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -301,18 +268,15 @@ function SalesTable({
                           Anexar PIX ({sale.statusPagamento})
                         </button>
                       )}
-                      {canDelete && (
-                        <DeleteSaleControl
-                          sale={sale}
-                          confirming={confirmId === sale.id}
-                          onStartConfirm={() => setConfirmId(sale.id)}
-                          onCancelConfirm={() => setConfirmId(null)}
-                          onConfirmDelete={() => {
-                            setConfirmId(null);
-                            onDelete(sale);
-                          }}
-                        />
-                      )}
+                      <RowCrudActions
+                        entity="sale"
+                        itemId={sale.id}
+                        itemLabel={sale.descricao}
+                        canEdit={canWrite}
+                        canDelete={canWrite}
+                        onEdit={() => onEdit(sale)}
+                        onDelete={() => onDelete(sale)}
+                      />
                     </div>
                   </td>
                 </tr>
@@ -325,12 +289,27 @@ function SalesTable({
   );
 }
 
-function NewSaleModal({ session, onClose, onCreated }: { session: ActiveSession; onClose: () => void; onCreated: () => void }) {
-  const [compradorNome, setCompradorNome] = useState('');
-  const [compradorTelefone, setCompradorTelefone] = useState('');
-  const [leilaoNome, setLeilaoNome] = useState('');
-  const [descricao, setDescricao] = useState('');
-  const [valorArremateBRL, setValorArremateBRL] = useState('');
+function SaleFormModal({
+  session,
+  editingSale,
+  onClose,
+  onSaved,
+}: {
+  session: ActiveSession;
+  editingSale?: SaleRow | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [compradorNome, setCompradorNome] = useState(editingSale?.compradorNome ?? '');
+  const [compradorTelefone, setCompradorTelefone] = useState(editingSale?.compradorTelefone ?? '');
+  const [leilaoNome, setLeilaoNome] = useState(editingSale?.leilaoNome ?? '');
+  const [descricao, setDescricao] = useState(editingSale?.descricao ?? '');
+  const [valorArremateBRL, setValorArremateBRL] = useState(
+    editingSale ? formatCentavosToBRL(editingSale.valorArremateCentavos) : ''
+  );
+  const [statusPagamento, setStatusPagamento] = useState<Sale['statusPagamento']>(
+    editingSale?.statusPagamento ?? 'Pendente'
+  );
   const [error, setError] = useState('');
 
   async function handleSubmit(e: React.FormEvent) {
@@ -338,13 +317,21 @@ function NewSaleModal({ session, onClose, onCreated }: { session: ActiveSession;
     setError('');
     try {
       await apiFetch('/api/sales', session, {
-        method: 'POST',
-        body: JSON.stringify({ compradorNome, compradorTelefone, leilaoNome, descricao, valorArremateBRL }),
+        method: editingSale ? 'PATCH' : 'POST',
+        body: JSON.stringify({
+          ...(editingSale ? { id: editingSale.id } : {}),
+          compradorNome,
+          compradorTelefone,
+          leilaoNome,
+          descricao,
+          valorArremateBRL,
+          statusPagamento,
+        }),
       });
-      onCreated();
+      onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao registrar arremate.');
+      setError(err instanceof Error ? err.message : 'Erro ao salvar arremate.');
     }
   }
 
@@ -353,7 +340,7 @@ function NewSaleModal({ session, onClose, onCreated }: { session: ActiveSession;
       <div className="w-full max-w-md rounded-xl border border-purple-700/60 bg-white p-6 dark:bg-[#1E1035]">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-base font-extrabold dark:text-yellow-400">
-            <PikachuIcon size={20} /> Registrar Arremate
+            <PikachuIcon size={20} /> {editingSale ? 'Editar Arremate' : 'Registrar Arremate'}
           </h3>
           <button type="button" onClick={onClose}><X size={18} /></button>
         </div>
@@ -363,11 +350,16 @@ function NewSaleModal({ session, onClose, onCreated }: { session: ActiveSession;
           <input data-testid="input-sale-leilao" placeholder="Leilão de Origem (ex: Leilão #01)" value={leilaoNome} onChange={(e) => setLeilaoNome(e.target.value)} required className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 dark:border-purple-700" />
           <input data-testid="input-sale-descricao" placeholder="Descrição da Carta / Kit" value={descricao} onChange={(e) => setDescricao(e.target.value)} required className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 dark:border-purple-700" />
           <input data-testid="input-sale-valor" placeholder="Valor Arrematado (ex: 45,00)" value={valorArremateBRL} onChange={(e) => setValorArremateBRL(sanitizeBRLInput(e.target.value))} required className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 dark:border-purple-700" />
+          <select value={statusPagamento} onChange={(e) => setStatusPagamento(e.target.value as Sale['statusPagamento'])} className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-purple-700 dark:bg-[#130924]">
+            <option value="Pendente">Pendente</option>
+            <option value="Pago">Pago</option>
+            <option value="Atrasado">Atrasado</option>
+          </select>
           {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="rounded-md border border-slate-300 bg-transparent px-4 py-2 text-xs dark:border-purple-700">Cancelar</button>
             <button type="submit" data-testid="submit-new-sale" className="flex items-center gap-1.5 rounded-md border-2 border-purple-600 bg-transparent px-4 py-2 text-xs font-bold text-purple-700 hover:bg-purple-50 dark:border-yellow-400 dark:text-yellow-300 dark:hover:bg-yellow-400/10">
-              <PikachuIcon size={15} /> Salvar Arremate
+              <PikachuIcon size={15} /> {editingSale ? 'Salvar Alterações' : 'Salvar Arremate'}
             </button>
           </div>
         </form>

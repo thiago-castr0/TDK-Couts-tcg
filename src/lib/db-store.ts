@@ -4,7 +4,9 @@ import path from 'node:path';
 import { buildInitialDatabaseState } from '@/lib/seed-builder';
 import {
   deleteAuctionFromSupabase,
+  deleteCustomerFromSupabase,
   deletePurchaseFromSupabase,
+  deleteReconciliationsBySaleFromSupabase,
   deleteSaleFromSupabase,
   fetchDatabaseFromSupabase,
   syncAuctionsToSupabase,
@@ -196,9 +198,19 @@ export async function updateSaleRecord(
   const idx = db.sales.findIndex((s) => s.id === id);
   if (idx === -1) return null;
   const updated: Sale = { ...db.sales[idx], ...patch };
+  if (updated.statusConciliacao === 'Conciliado') {
+    updated.lucroCentavos = updated.valorArremateCentavos - updated.custoVinculadoCentavos;
+  }
   db.sales[idx] = updated;
+  const auction = db.auctions.find((a) => a.id === updated.auctionId);
+  if (auction) {
+    auction.totalArrematadoCentavos = db.sales
+      .filter((s) => s.auctionId === auction.id)
+      .reduce((acc, s) => acc + s.valorArremateCentavos, 0);
+  }
   writeDatabase(db);
   await syncSalesToSupabase([updated]);
+  if (auction) await syncAuctionsToSupabase([auction]);
   return updated;
 }
 
@@ -298,6 +310,76 @@ export async function applyReconciliationLinks(
   return { sale, reconciliations: created };
 }
 
+export async function deleteReconciliationBySale(saleId: string): Promise<Sale | null> {
+  const db = readDatabase();
+  const sale = db.sales.find((s) => s.id === saleId);
+  if (!sale) return null;
+
+  const updatedPurchases = new Map<string, Purchase>();
+  for (const rec of db.reconciliations.filter((r) => r.saleId === saleId)) {
+    const purchase = db.purchases.find((p) => p.id === rec.purchaseId);
+    if (!purchase) continue;
+    purchase.valorAlocadoCentavos = Math.max(0, purchase.valorAlocadoCentavos - rec.custoAlocadoCentavos);
+    purchase.statusEstoque =
+      purchase.valorAlocadoCentavos <= 0
+        ? 'Disponivel'
+        : purchase.valorAlocadoCentavos >= purchase.valorCompraCentavos
+          ? 'Vendido'
+          : 'Parcial';
+    updatedPurchases.set(purchase.id, purchase);
+  }
+
+  db.reconciliations = db.reconciliations.filter((r) => r.saleId !== saleId);
+  sale.custoVinculadoCentavos = 0;
+  sale.lucroCentavos = 0;
+  sale.statusConciliacao = 'Pendente';
+  writeDatabase(db);
+
+  await deleteReconciliationsBySaleFromSupabase(saleId);
+  if (updatedPurchases.size > 0) await syncPurchasesToSupabase([...updatedPurchases.values()]);
+  await syncSalesToSupabase([sale]);
+  return sale;
+}
+
+export async function updateReconciliationCost(
+  saleId: string,
+  novoCustoCentavos: number
+): Promise<Sale | null> {
+  const db = readDatabase();
+  const sale = db.sales.find((s) => s.id === saleId);
+  if (!sale) return null;
+
+  const cost = Math.max(0, Math.round(novoCustoCentavos));
+  const delta = cost - sale.custoVinculadoCentavos;
+  const firstRec = db.reconciliations.find((r) => r.saleId === saleId);
+  const updatedPurchases: Purchase[] = [];
+
+  if (firstRec) {
+    firstRec.custoAlocadoCentavos = Math.max(0, firstRec.custoAlocadoCentavos + delta);
+    const purchase = db.purchases.find((p) => p.id === firstRec.purchaseId);
+    if (purchase) {
+      purchase.valorAlocadoCentavos = Math.max(0, purchase.valorAlocadoCentavos + delta);
+      purchase.statusEstoque =
+        purchase.valorAlocadoCentavos <= 0
+          ? 'Disponivel'
+          : purchase.valorAlocadoCentavos >= purchase.valorCompraCentavos
+            ? 'Vendido'
+            : 'Parcial';
+      updatedPurchases.push(purchase);
+    }
+  }
+
+  sale.custoVinculadoCentavos = cost;
+  sale.lucroCentavos = sale.valorArremateCentavos - cost;
+  sale.statusConciliacao = 'Conciliado';
+  writeDatabase(db);
+
+  if (firstRec) await syncReconciliationsToSupabase([firstRec]);
+  if (updatedPurchases.length > 0) await syncPurchasesToSupabase(updatedPurchases);
+  await syncSalesToSupabase([sale]);
+  return sale;
+}
+
 export async function insertCustomerRecord(
   customer: Omit<Customer, 'id' | 'createdAt'>
 ): Promise<Customer> {
@@ -313,6 +395,44 @@ export async function insertCustomerRecord(
   return created;
 }
 
+export async function updateCustomerRecord(
+  id: string,
+  patch: Partial<Customer>
+): Promise<Customer | null> {
+  const db = readDatabase();
+  const idx = db.customers.findIndex((c) => c.id === id);
+  if (idx === -1) return null;
+  db.customers[idx] = { ...db.customers[idx], ...patch };
+  writeDatabase(db);
+  await syncCustomersToSupabase([db.customers[idx]]);
+  return db.customers[idx];
+}
+
+export async function deleteCustomerRecord(id: string): Promise<boolean> {
+  const db = readDatabase();
+  const prevLen = db.customers.length;
+  db.customers = db.customers.filter((c) => c.id !== id);
+  if (db.customers.length === prevLen) return false;
+  writeDatabase(db);
+  await deleteCustomerFromSupabase(id);
+  return true;
+}
+
+export async function insertAuctionRecord(
+  auction: Omit<Auction, 'id' | 'createdAt'>
+): Promise<Auction> {
+  const db = readDatabase();
+  const created: Auction = {
+    ...auction,
+    id: `auc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: new Date().toISOString(),
+  };
+  db.auctions.unshift(created);
+  writeDatabase(db);
+  await syncAuctionsToSupabase([created]);
+  return created;
+}
+
 export async function updateAuctionRecord(
   id: string,
   patch: Partial<Auction>
@@ -324,4 +444,14 @@ export async function updateAuctionRecord(
   writeDatabase(db);
   await syncAuctionsToSupabase([db.auctions[idx]]);
   return db.auctions[idx];
+}
+
+export async function deleteAuctionRecord(id: string): Promise<boolean> {
+  const db = readDatabase();
+  const prevLen = db.auctions.length;
+  db.auctions = db.auctions.filter((a) => a.id !== id);
+  if (db.auctions.length === prevLen) return false;
+  writeDatabase(db);
+  await deleteAuctionFromSupabase(id);
+  return true;
 }

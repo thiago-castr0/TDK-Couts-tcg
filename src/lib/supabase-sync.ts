@@ -141,6 +141,28 @@ export async function deleteAuctionFromSupabase(id: string): Promise<void> {
   }
 }
 
+/** Remove um cliente específico em `tcg_customers`. */
+export async function deleteCustomerFromSupabase(id: string): Promise<void> {
+  const client = getSupabaseAdminClient();
+  if (!client) return;
+  try {
+    await client.from('tcg_customers').delete().eq('id', id);
+  } catch {
+    // Degradação graciosa preservada
+  }
+}
+
+/** Remove todas as conciliações vinculadas a uma venda em `tcg_reconciliations`. */
+export async function deleteReconciliationsBySaleFromSupabase(saleId: string): Promise<void> {
+  const client = getSupabaseAdminClient();
+  if (!client) return;
+  try {
+    await client.from('tcg_reconciliations').delete().eq('sale_id', saleId);
+  } catch {
+    // Degradação graciosa preservada
+  }
+}
+
 /** Sincroniza arremates (`tcg_sales`) com o Supabase. */
 export async function syncSalesToSupabase(items: Sale[]): Promise<void> {
   const payload = items.map((s) => ({

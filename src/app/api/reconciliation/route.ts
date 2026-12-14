@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { formatCentavosToBRL, parseBRLToCentavos } from '@/lib/currency-brl';
-import { applyReconciliationLinks, ensureHydratedDatabase } from '@/lib/db-store';
+import {
+  applyReconciliationLinks,
+  deleteReconciliationBySale,
+  ensureHydratedDatabase,
+  updateReconciliationCost,
+} from '@/lib/db-store';
 import { verifyRBAC } from '@/lib/rbac';
 import { crossReferenceAccounting } from '@/lib/skills/accounting-skills';
 
@@ -97,4 +102,50 @@ export async function POST(request: Request) {
     },
     reconciliations: result.reconciliations,
   });
+}
+
+const patchReconciliationSchema = z.object({
+  saleId: z.string().min(1),
+  custoAlocadoBRL: z.union([z.string(), z.number()]),
+});
+
+export async function PATCH(request: Request) {
+  const rbac = verifyRBAC(request, ['ADMIN', 'PARTNER']);
+  if (!rbac.ok) return rbac.response;
+
+  const body = await request.json().catch(() => null);
+  const parsed = patchReconciliationSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'Dados inválidos para atualizar conciliação.' }, { status: 400 });
+  }
+
+  const custoCentavos = parseBRLToCentavos(parsed.data.custoAlocadoBRL);
+  if (custoCentavos === null) {
+    return NextResponse.json({ error: 'Custo alocado inválido. Use vírgula (ex: 22,00).' }, { status: 400 });
+  }
+
+  const updated = await updateReconciliationCost(parsed.data.saleId, custoCentavos);
+  if (!updated) return NextResponse.json({ error: 'Conciliação não encontrada.' }, { status: 404 });
+
+  return NextResponse.json({
+    sale: {
+      ...updated,
+      valorArremateBRL: formatCentavosToBRL(updated.valorArremateCentavos, true),
+      custoVinculadoBRL: formatCentavosToBRL(updated.custoVinculadoCentavos, true),
+      lucroBRL: formatCentavosToBRL(updated.lucroCentavos, true),
+    },
+  });
+}
+
+export async function DELETE(request: Request) {
+  const rbac = verifyRBAC(request, ['ADMIN', 'PARTNER']);
+  if (!rbac.ok) return rbac.response;
+
+  const { searchParams } = new URL(request.url);
+  const saleId = (searchParams.get('saleId') ?? '').trim();
+  if (!saleId) return NextResponse.json({ error: 'saleId é obrigatório.' }, { status: 400 });
+
+  const reverted = await deleteReconciliationBySale(saleId);
+  if (!reverted) return NextResponse.json({ error: 'Venda não encontrada.' }, { status: 404 });
+  return NextResponse.json({ deleted: true, saleId });
 }

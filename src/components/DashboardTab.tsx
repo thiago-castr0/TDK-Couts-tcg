@@ -171,30 +171,36 @@ function AuctionComparisonCard({ auctions }: { auctions: TreasuryDashboardData['
         <span className="text-xs text-slate-500 dark:text-purple-300">Atualizado em tempo real</span>
       </div>
       <div className="space-y-4">
-        {auctions.map((auc) => {
-          const widthPct = Math.max(12, Math.round((auc.totalArrematadoCentavos / maxVal) * 100));
-          return (
-            <div key={auc.id} className="space-y-1.5 rounded-md border border-slate-100 p-3 dark:border-purple-800/40 dark:bg-[#130924]/50">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="font-semibold">{auc.nomeLeilao}</span>
-                <span className="text-xs text-slate-500 dark:text-purple-300">
-                  Resp.: {auc.responsavelNome} · Repasse: {auc.statusRepasse}
-                </span>
+        {auctions.length === 0 ? (
+          <p className="py-6 text-center text-sm text-slate-500 dark:text-purple-300">
+            Nenhum leilão registrado ainda. Os gráficos aparecerão aqui assim que o primeiro arremate for cadastrado.
+          </p>
+        ) : (
+          auctions.map((auc) => {
+            const widthPct = Math.max(12, Math.round((auc.totalArrematadoCentavos / maxVal) * 100));
+            return (
+              <div key={auc.id} className="space-y-1.5 rounded-md border border-slate-100 p-3 dark:border-purple-800/40 dark:bg-[#130924]/50">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="font-semibold">{auc.nomeLeilao}</span>
+                  <span className="text-xs text-slate-500 dark:text-purple-300">
+                    Resp.: {auc.responsavelNome} · Repasse: {auc.statusRepasse}
+                  </span>
+                </div>
+                <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-purple-950">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-purple-500 to-yellow-400"
+                    style={{ width: `${widthPct}%` }}
+                  />
+                </div>
+                <div className="flex flex-wrap justify-between text-xs text-slate-600 dark:text-purple-200">
+                  <span>Arrematado: <strong>{auc.totalArrematadoBRL}</strong></span>
+                  <span>Custo Vinculado: <strong>{auc.custoVinculadoBRL}</strong></span>
+                  <span className="text-emerald-600 dark:text-emerald-400">Lucro: <strong>{auc.lucroLiquidoBRL}</strong></span>
+                </div>
               </div>
-              <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-purple-950">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-purple-500 to-yellow-400"
-                  style={{ width: `${widthPct}%` }}
-                />
-              </div>
-              <div className="flex flex-wrap justify-between text-xs text-slate-600 dark:text-purple-200">
-                <span>Arrematado: <strong>{auc.totalArrematadoBRL}</strong></span>
-                <span>Custo Vinculado: <strong>{auc.custoVinculadoBRL}</strong></span>
-                <span className="text-emerald-600 dark:text-emerald-400">Lucro: <strong>{auc.lucroLiquidoBRL}</strong></span>
-              </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
     </div>
   );

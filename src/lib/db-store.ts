@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildInitialDatabaseState } from '@/lib/seed-builder';
 import {
+  deleteAuctionFromSupabase,
   deletePurchaseFromSupabase,
+  deleteSaleFromSupabase,
   fetchDatabaseFromSupabase,
   syncAuctionsToSupabase,
   syncCustomersToSupabase,
@@ -198,6 +200,54 @@ export async function updateSaleRecord(
   writeDatabase(db);
   await syncSalesToSupabase([updated]);
   return updated;
+}
+
+export async function deleteSaleRecord(id: string): Promise<boolean> {
+  const db = readDatabase();
+  const sale = db.sales.find((s) => s.id === id);
+  if (!sale) return false;
+
+  const updatedPurchases = new Map<string, Purchase>();
+  const linkedRecs = db.reconciliations.filter((r) => r.saleId === id);
+  for (const rec of linkedRecs) {
+    const purchase = db.purchases.find((p) => p.id === rec.purchaseId);
+    if (!purchase) continue;
+    purchase.valorAlocadoCentavos = Math.max(0, purchase.valorAlocadoCentavos - rec.custoAlocadoCentavos);
+    purchase.statusEstoque =
+      purchase.valorAlocadoCentavos <= 0
+        ? 'Disponivel'
+        : purchase.valorAlocadoCentavos >= purchase.valorCompraCentavos
+          ? 'Vendido'
+          : 'Parcial';
+    updatedPurchases.set(purchase.id, purchase);
+  }
+
+  db.reconciliations = db.reconciliations.filter((r) => r.saleId !== id);
+  db.sales = db.sales.filter((s) => s.id !== id);
+
+  let updatedAuction: Auction | null = null;
+  let removedAuctionId: string | null = null;
+  const remainingAuctionSales = db.sales.filter((s) => s.auctionId === sale.auctionId);
+  if (remainingAuctionSales.length === 0) {
+    db.auctions = db.auctions.filter((a) => a.id !== sale.auctionId);
+    removedAuctionId = sale.auctionId;
+  } else {
+    const auc = db.auctions.find((a) => a.id === sale.auctionId);
+    if (auc) {
+      auc.totalArrematadoCentavos = remainingAuctionSales.reduce(
+        (acc, s) => acc + s.valorArremateCentavos,
+        0
+      );
+      updatedAuction = auc;
+    }
+  }
+
+  writeDatabase(db);
+  await deleteSaleFromSupabase(id);
+  if (updatedPurchases.size > 0) await syncPurchasesToSupabase([...updatedPurchases.values()]);
+  if (updatedAuction) await syncAuctionsToSupabase([updatedAuction]);
+  if (removedAuctionId) await deleteAuctionFromSupabase(removedAuctionId);
+  return true;
 }
 
 export async function applyReconciliationLinks(

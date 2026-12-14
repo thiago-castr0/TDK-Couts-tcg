@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { formatCentavosToBRL, parseBRLToCentavos } from '@/lib/currency-brl';
-import { ensureHydratedDatabase, insertSales, updateSaleRecord } from '@/lib/db-store';
+import { deleteSaleRecord, ensureHydratedDatabase, insertSales, updateSaleRecord } from '@/lib/db-store';
 import { canEditProductDescriptions, verifyRBAC } from '@/lib/rbac';
 import type { Sale } from '@/types/tcg';
 
@@ -135,4 +135,21 @@ export async function PATCH(request: Request) {
   const updated = await updateSaleRecord(parsed.data.id, patch);
   if (!updated) return NextResponse.json({ error: 'Arremate não encontrado.' }, { status: 404 });
   return NextResponse.json({ item: updated });
+}
+
+export async function DELETE(request: Request) {
+  const rbac = verifyRBAC(request, ['ADMIN', 'PARTNER']);
+  if (!rbac.ok) return rbac.response;
+
+  const { searchParams } = new URL(request.url);
+  let id = (searchParams.get('id') ?? '').trim();
+  if (!id) {
+    const body = (await request.json().catch(() => null)) as { id?: string } | null;
+    id = String(body?.id ?? '').trim();
+  }
+  if (!id) return NextResponse.json({ error: 'ID do arremate é obrigatório.' }, { status: 400 });
+
+  const deleted = await deleteSaleRecord(id);
+  if (!deleted) return NextResponse.json({ error: 'Arremate não encontrado.' }, { status: 404 });
+  return NextResponse.json({ deleted: true, id });
 }

@@ -38,9 +38,12 @@ test.describe('TDK & COUTS TCG - Suíte E2E & Harness QA', () => {
     await expect(page.getByTestId('active-user-badge')).toContainText('Andressa');
   });
 
-  test('1. Dashboard e Minhas Compras exibem total real R$ 4.123,76 com vírgula', async ({ page }) => {
+  test('1. Estado limpo: Minhas Compras R$ 4.123,76 e demais menus zerados', async ({ page }) => {
     await loginAs(page, 'usr-thiago-admin');
     await expect(page.getByTestId('kpi-total-investido')).toContainText('R$ 4.123,76');
+    await expect(page.getByTestId('kpi-total-arrematado')).toContainText('R$ 0,00');
+    await expect(page.getByTestId('kpi-lucro-realizado')).toContainText('R$ 0,00');
+    await expect(page.getByTestId('kpi-pendentes-pix')).toContainText('R$ 0,00');
 
     await page.getByTestId('nav-tab-compras').click();
     await expect(page.getByTestId('purchases-grand-total')).toContainText('R$ 4.123,76');
@@ -98,22 +101,30 @@ test.describe('TDK & COUTS TCG - Suíte E2E & Harness QA', () => {
     fs.unlinkSync(tmpCsv);
   });
 
-  test('4. Contabilidade De-Para: Capturar Match e calcular lucro em BRL', async ({ page }) => {
+  test('4. Arremates (criar + excluir linha), Contabilidade De-Para e Clientes/Etiquetas', async ({ page }) => {
     await loginAs(page, 'usr-thiago-admin');
-    await page.getByTestId('nav-tab-contabilidade').click();
+    await page.getByTestId('nav-tab-vendas').click();
+    await expect(page.getByText('Nenhum arremate cadastrado ainda')).toBeVisible();
 
+    await page.getByTestId('open-create-sale').click();
+    await page.getByTestId('input-sale-comprador').fill('Cliente QA');
+    await page.getByTestId('input-sale-telefone').fill('11999990000');
+    await page.getByTestId('input-sale-leilao').fill('Leilão #01 QA');
+    await page.getByTestId('input-sale-descricao').fill('Ampharos PT AR NM - 090/086');
+    await page.getByTestId('input-sale-valor').fill('40,00');
+    await page.getByTestId('submit-new-sale').click();
+
+    await expect(page.getByText('Cliente QA')).toBeVisible();
+    await expect(page.getByText('R$ 40,00').first()).toBeVisible();
+
+    await page.getByTestId('nav-tab-contabilidade').click();
     const captureBtn = page.getByTestId('capture-match-0');
     await expect(captureBtn).toBeVisible();
     await captureBtn.click();
+    await expect(page.getByTestId('accounting-total-profit')).toContainText('R$ 18,00');
 
-    await expect(page.getByTestId('accounting-total-profit')).not.toContainText('R$ 0,00');
-  });
-
-  test('5. Clientes: Resumo WhatsApp e Gerador de 10 Etiquetas TDK & COUTS', async ({ page }) => {
-    await loginAs(page, 'usr-thiago-admin');
     await page.getByTestId('nav-tab-clientes').click();
-
-    await page.getByTestId('whatsapp-summary-cus-001').click();
+    await page.locator('[data-testid^="whatsapp-summary-"]').first().click();
     await expect(page.getByTestId('whatsapp-summary-text')).toContainText('Total do pedido:');
     await expect(page.getByTestId('whatsapp-summary-text')).toContainText('Chave PIX:');
     await page.getByRole('button', { name: 'Fechar' }).click();
@@ -122,9 +133,14 @@ test.describe('TDK & COUTS TCG - Suíte E2E & Harness QA', () => {
     await expect(page.getByTestId('labels-a4-sheet')).toBeVisible();
     await expect(page.getByTestId('label-slot-0')).toContainText('TDK & COUTS TCG');
     await expect(page.getByTestId('label-slot-9')).toBeVisible();
+
+    await page.getByTestId('nav-tab-vendas').click();
+    await page.locator('[data-testid^="delete-sale-"]').first().click();
+    await page.locator('[data-testid^="confirm-delete-sale-"]').first().click();
+    await expect(page.getByText('Nenhum arremate cadastrado ainda')).toBeVisible();
   });
 
-  test('6. Segurança RBAC: 401 sem autenticação e 403 para Andressa (Tesouraria) alterando produto', async ({ request }) => {
+  test('5. Segurança RBAC: 401 sem autenticação e 403 para Andressa (Tesouraria) alterando ou excluindo', async ({ request }) => {
     const unauthRes = await request.get('/api/purchases');
     expect(unauthRes.status()).toBe(401);
 
@@ -139,5 +155,13 @@ test.describe('TDK & COUTS TCG - Suíte E2E & Harness QA', () => {
       },
     });
     expect(treasurerPatch.status()).toBe(403);
+
+    const treasurerDeleteSale = await request.delete('/api/sales?id=sal-inexistente', {
+      headers: {
+        'x-tcg-user-id': 'usr-andressa-treasurer',
+        'x-tcg-role': 'TREASURER',
+      },
+    });
+    expect(treasurerDeleteSale.status()).toBe(403);
   });
 });

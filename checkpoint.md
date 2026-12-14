@@ -1,6 +1,6 @@
 # Checkpoint do Projeto — TDK & COUTS TCG (Plataforma de Gestão de Leilões)
 
-**Última Atualização:** 27/11/2026 às 17:55 (UTC-3)  
+**Última Atualização:** 14/12/2026 às 10:12 (UTC-3)  
 **Orquestrador:** `@AgenteOrquestrador (Tech Lead)`  
 **Workspace:** `d:\Projetos\TDK-Couts-tcg-app`  
 **Repositório GitHub:** `https://github.com/thiago-castr0/TDK-Couts-tcg.git` (branch `main`)  
@@ -62,12 +62,12 @@
   - `src/components/CustomersLabelsTab.tsx` (Resumo WhatsApp + Folha A4 com 10 Etiquetas TDK & COUTS TCG)
   - `src/components/TreasuryTab.tsx`
 
-### E. Qualidade e Testes Validados (`@AgenteQA` — 27/11/2026)
+### E. Qualidade e Testes Validados (`@AgenteQA` — 14/12/2026)
 - `npm run qa:design` (`scripts/enforce-design-system.mjs`): **Passou** — 36 arquivos validados, 100% das funções `<= 100` linhas, `verifyRBAC` em 100% das rotas, Tailwind CSS + Lucide estritos.
 - `npx tsc --noEmit`: **Passou** (exit code 0).
 - `npm run build`: **Passou** (Next.js 15.5.29, 13 rotas compiladas).
-- `npx playwright test` (`tests/e2e.spec.ts`): **7 passed (8.6s)** no Chromium real (incluindo tela de login com senha `admin123` para Thiago, Gabrielle e Andressa, persistência de sessão, logout, Dashboard `R$ 4.123,76`, upload resiliente com timeout seguro de 3,5s, conciliação De-Para, WhatsApp + 10 etiquetas, e segurança RBAC `401`/`403`).
-- Bancos local e remoto higienizados após os testes (`node scripts/seed-db.mjs` + verificação Supabase -> 343 compras = `412376` centavos / `R$ 4.123,76`).
+- `npx playwright test` (`tests/e2e.spec.ts`): **6 passed (6.0s)** no Chromium real (login `admin123` Thiago/Gabrielle/Andressa, estado inicial limpo com Minhas Compras = `R$ 4.123,76` e demais menus zerados, criação + conciliação + exclusão de linha em Arremates com estorno automático, upload resiliente e RBAC `401`/`403`).
+- Bancos local e remoto verificados após limpeza: **3 perfis**, **343 compras reais (`R$ 4.123,76` / `412376` centavos, 0 alocado)** e **0 registros** em `tcg_sales`, `tcg_auctions`, `tcg_customers` e `tcg_reconciliations`.
 
 ---
 
